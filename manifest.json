@@ -3,6 +3,7 @@
   "name": "Cove",
   "version": "0.1.0",
   "description": "Vertical tabs for Chrome with spaces, pinned tabs that remember their home, shared Essentials and Peek.",
+  "homepage_url": "https://github.com/drewcoble/cove",
   "minimum_chrome_version": "121",
   "permissions": [
     "tabs",

@@ -166,6 +166,16 @@ Keyboard Shortcuts → Mission Control).
   pinned tab’s URL, the first one wins. Exact saved URLs and hash routes are matched before
   broader aliases so reordered Dashboard/Reports tabs keep their own pins.
 
+## Privacy
+
+Nothing Cove handles leaves your computer. See [PRIVACY.md](PRIVACY.md).
+
+## Releasing
+
+`node scripts/package.mjs` builds `dist/cove-<version>.zip` for the Chrome Web Store, and
+[store/LISTING.md](store/LISTING.md) has the listing text, permission justifications and the
+command that regenerates the screenshots in `store/`. Bump `version` in `manifest.json` first.
+
 ## Tests
 
 The tests load a temporary copy of the extension with its optional permissions granted, since a

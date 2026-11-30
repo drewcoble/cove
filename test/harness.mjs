@@ -32,7 +32,9 @@ const base = `http://127.0.0.1:${fixturePort}`;
 const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'cove-profile-'));
 const chrome = spawn(CHROME, [
   '--headless', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
-  `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank',
+  `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+  // Extra flags as a JSON array, e.g. host mapping for scripts/store-assets.mjs.
+  ...JSON.parse(process.env.CHROME_ARGS || '[]'), 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
 let stderr = '';
 chrome.stderr.on('data', d => (stderr += d));
@@ -74,7 +76,7 @@ const cdp = (method, params = {}, sessionId) =>
   });
 
 const done = code => { try { chrome.kill(); } catch {} server.close(); setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch {} process.exit(code); }, 500); return; process.exit(code); };
-setTimeout(() => { console.error('TIMEOUT\n', stderr.slice(-2000)); done(2); }, 90000);
+setTimeout(() => { console.error('TIMEOUT\n', stderr.slice(-2000)); done(2); }, +process.env.HARNESS_TIMEOUT || 90000);
 
 try {
   await cdp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
