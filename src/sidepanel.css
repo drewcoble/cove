@@ -666,6 +666,9 @@ body.dragging #essentials:empty::before {
   width: auto;
   accent-color: var(--space);
 }
+#popover .toggle:has(input:disabled) {
+  opacity: 0.5;
+}
 #popover a {
   color: var(--space);
   font-size: 12px;

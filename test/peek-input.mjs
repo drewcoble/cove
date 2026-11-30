@@ -11,9 +11,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stageExtension } from './stage.mjs';
 
 const [extArg, testFile, phase2File] = process.argv.slice(2);
-const extPath = path.resolve(extArg);
+const extPath = stageExtension(path.resolve(extArg));
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const server = http.createServer((req, res) => {

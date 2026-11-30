@@ -12,13 +12,16 @@
     "favicon",
     "search",
     "offscreen",
-    "clipboardWrite",
+    "activeTab",
     "scripting",
     "contextMenus",
-    "webNavigation",
-    "history"
+    "webNavigation"
   ],
-  "host_permissions": [
+  "optional_permissions": [
+    "history",
+    "clipboardWrite"
+  ],
+  "optional_host_permissions": [
     "<all_urls>"
   ],
   "incognito": "not_allowed",
@@ -29,18 +32,6 @@
   "side_panel": {
     "default_path": "src/sidepanel.html"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "src/peek-trigger.js"
-      ],
-      "run_at": "document_start",
-      "all_frames": true
-    }
-  ],
   "action": {
     "default_title": "Cove",
     "default_icon": {
@@ -59,10 +50,6 @@
       "description": "Open the Cove sidebar"
     },
     "search": {
-      "suggested_key": {
-        "default": "Ctrl+K",
-        "mac": "Command+K"
-      },
       "description": "Search tabs, pins, spaces, history and commands"
     },
     "undo-close": {
@@ -90,6 +77,10 @@
       "description": "Send the current pinned tab / Essential back to its pinned URL"
     },
     "copy-url": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+C",
+        "mac": "Command+Shift+C"
+      },
       "description": "Copy the current tab URL"
     },
     "space-1": {

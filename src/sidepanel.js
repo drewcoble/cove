@@ -1021,21 +1021,69 @@ function confirmDeleteSpace(space) {
   });
 }
 
+// Optional permissions. Each is asked for when you turn on the setting that needs it, and given
+// back when you turn that off, so installing Cove asks for none of them.
+const ACCESS = {
+  sites: { origins: ['<all_urls>'] },
+  history: { permissions: ['history'] },
+  clipboard: { permissions: ['clipboardWrite'] },
+};
+async function grantedAccess() {
+  const { permissions = [], origins = [] } = await chrome.permissions.getAll();
+  // Any site counts: Chrome lets you narrow Cove to specific sites, and Peek works on those.
+  return { sites: origins.length > 0, history: permissions.includes('history'), clipboard: permissions.includes('clipboardWrite') };
+}
+// Chrome only shows the prompt during a click, so call this before any other await.
+const requestAccess = name => chrome.permissions.request(ACCESS[name]).catch(() => false);
+async function dropAccess(name) {
+  // Website access may have been narrowed to specific sites in Chrome; give back whatever is left.
+  const remove = name === 'sites' ? { origins: (await chrome.permissions.getAll()).origins ?? [] } : ACCESS[name];
+  await chrome.permissions.remove(remove).catch(() => {});
+}
+
+// Re-reads permissions into the open settings, e.g. after one is removed in Chrome's own settings.
+let refreshSettings = () => {};
+chrome.permissions.onAdded.addListener(() => refreshSettings());
+chrome.permissions.onRemoved.addListener(() => refreshSettings());
+
 function openSettings(e) {
   openPopover({ clientX: e.clientX, clientY: e.clientY - 200 }, pop => {
     pop.innerHTML = `<h3>Settings</h3>
       <label class="toggle"><span>Collapse other spaces in the tab strip<small>Only the current space's tab group stays expanded.</small></span><input type="checkbox" name="collapseInactive"></label>
       <label class="toggle"><span>Click an active pinned tab to reset it<small>Sends it back to its pinned URL after you've navigated away.</small></span><input type="checkbox" name="resetOnReclick"></label>
-      <label class="toggle"><span>Option-click a link to Peek<small>Opens it in a floating window. Esc closes it, ⌘↩ keeps it as a tab.</small></span><input type="checkbox" name="peekOnAltClick"></label>
-      <label class="toggle"><span>Open links from Essentials in Peek<small>Your Essential stays put behind the Peek.</small></span><input type="checkbox" name="peekFromEssentials"></label>
-      <label class="toggle"><span>Open Peek in split view<small>Beside the current tab instead of a floating window. Full screen always uses split view.</small></span><input type="checkbox" name="peekInSplitView"></label>
-      <label class="toggle"><span>Use browsing history in search<small>Search also finds pages you visited in the last 90 days and remembers what you pick.</small></span><input type="checkbox" name="searchHistory"></label>
+      <label class="toggle"><span>Let Cove work on websites<small>Needed for Peek. Search from the sidebar also appears over the page instead of in a tab.</small></span><input type="checkbox" data-access="sites"></label>
+      <label class="toggle"><span>Option-click a link to Peek<small>Opens it in a floating window. Esc closes it, ⌘↩ keeps it as a tab.</small></span><input type="checkbox" name="peekOnAltClick" data-needs="sites"></label>
+      <label class="toggle"><span>Open links from Essentials in Peek<small>Your Essential stays put behind the Peek.</small></span><input type="checkbox" name="peekFromEssentials" data-needs="sites"></label>
+      <label class="toggle"><span>Open Peek in split view<small>Beside the current tab instead of a floating window. Full screen always uses split view.</small></span><input type="checkbox" name="peekInSplitView" data-needs="sites"></label>
+      <label class="toggle"><span>Use browsing history in search<small>Search also finds pages you visited in the last 90 days and remembers what you pick.</small></span><input type="checkbox" name="searchHistory" data-needs="history"></label>
+      <label class="toggle"><span>Let Copy URL use the clipboard<small>Needed for the Copy URL shortcut.</small></span><input type="checkbox" data-access="clipboard"></label>
       <label class="toggle"><span>Keep closed tabs in the archive<small>The last 500 closed tabs, kept on this computer. Undo reopens the last close.</small></span><input type="checkbox" name="archiveClosedTabs"></label>
       <div class="links"><a data-act="export">Export setup…</a><a data-act="import">Import setup…</a><a data-act="shortcuts">Keyboard shortcuts…</a></div>
       <div class="links"><a data-act="clear-archive">Clear archive</a><a data-act="clear-memory">Forget remembered searches</a></div>`;
-    for (const input of pop.querySelectorAll('input[type=checkbox]')) {
-      input.checked = !!config.settings[input.name];
-      input.onchange = () => send('updateSettings', { patch: { [input.name]: input.checked } });
+    const toggles = [...pop.querySelectorAll('input[type=checkbox]')];
+    const render = granted => {
+      for (const input of toggles) {
+        const { access: own, needs } = input.dataset;
+        input.checked = own ? granted[own] : !!config.settings[input.name] && (!needs || granted[needs]);
+        // Peek's settings wait for website access; turning on history asks for it right there.
+        input.disabled = needs === 'sites' && !granted.sites;
+      }
+    };
+    render({ sites: true, history: true, clipboard: true });
+    refreshSettings = () => pop.isConnected && grantedAccess().then(render);
+    refreshSettings();
+    for (const input of toggles) {
+      input.onchange = async () => {
+        const { access: own, needs } = input.dataset;
+        if (own) {
+          if (input.checked) input.checked = await requestAccess(own);
+          else await dropAccess(own);
+          return;
+        }
+        if (input.checked && needs && !(await requestAccess(needs))) return (input.checked = false);
+        await send('updateSettings', { patch: { [input.name]: input.checked } });
+        if (!input.checked && needs === 'history') await dropAccess('history');
+      };
     }
     pop.querySelector('[data-act=shortcuts]').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
     pop.querySelector('[data-act=export]').onclick = exportSetup;
@@ -1280,10 +1328,22 @@ async function act(type, payload = {}) {
   return res?.result;
 }
 
+// Copy URL was pressed without clipboard access: offer the permission prompt, which only a
+// click here can bring up, and copy once it's allowed.
+function offerAccess(name) {
+  if (name !== 'clipboard') return;
+  chrome.storage.session.remove('pendingAccess');
+  showToast('Copy URL needs clipboard access', {
+    action: { label: 'Allow', run: async () => (await requestAccess('clipboard')) && act('copyUrl', { windowId }) },
+    duration: 10000,
+  });
+}
+
 const SERVICE_WORKER = chrome.runtime.getURL('src/background.js');
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (sender.url !== SERVICE_WORKER || msg?.target !== 'panel' || msg.windowId !== windowId) return;
   if (msg.type === 'toast') showToast(msg.text);
+  if (msg.type === 'needsAccess') offerAccess(msg.access);
   if (msg.type === 'archived') {
     showToast(msg.count === 1 ? 'Tab closed' : `${msg.count} tabs closed`, {
       action: { label: 'Undo', run: () => act('undoArchive', { windowId }) },
@@ -1314,3 +1374,6 @@ window.addEventListener('focus', loadShortcuts);
 windowId = (await chrome.windows.getCurrent()).id;
 await refresh();
 await loadShortcuts();
+// Left by Copy URL when the shortcut opened this sidebar (see offerAccess).
+const { pendingAccess } = await chrome.storage.session.get('pendingAccess');
+if (pendingAccess?.windowId === windowId && Date.now() - pendingAccess.at < 10000) offerAccess(pendingAccess.access);

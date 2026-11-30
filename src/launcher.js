@@ -65,7 +65,8 @@ async function loadData() {
 }
 
 async function loadHistory() {
-  if (!data.config.settings.searchHistory) return (history = []);
+  // chrome.history only exists once you've allowed it (Settings → Use browsing history in search).
+  if (!data.config.settings.searchHistory || !chrome.history) return (history = []);
   const entries = await chrome.history
     .search({ text: '', startTime: Date.now() - HISTORY_DAYS * 86400000, maxResults: 2000 })
     .catch(() => []);

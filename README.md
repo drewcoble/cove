@@ -82,14 +82,16 @@ collapsed by default, so the strip only shows the current space (you can turn th
 - **Jump to a space by number:** "Go to space 1–9" commands exist but have no default keys
   (Chrome lets an extension suggest only 4). Bind them yourself at `chrome://extensions/shortcuts`,
   e.g. ⌃1, ⌃2, ⌃3. Hovering a space dot shows its shortcut once it's bound.
-- **Search (⌘K):** press the search shortcut (or the magnifier at the top of the sidebar) to
+- **Search:** press the search shortcut (or the magnifier at the top of the sidebar) to
   search open tabs, pinned tabs (by your names), spaces, the archive and recent history, or type
   a URL or a web search. ↑/↓ and ↵ to pick; type `>` for commands (new folder, view archive,
   undo last close); Esc closes. Search appears over the current page; on pages Chrome doesn't let
   extensions touch (`chrome://` pages, the Web Store, PDFs) it opens as a temporary tab instead.
-  It only runs when you open it, so sites keep their own ⌘K. Results are ranked by what you typed
-  first, then by how often and how recently you visit pages and what you picked before for the
-  same search; turn history off in settings, or forget remembered searches there.
+  It only runs when you open it, so sites keep their own shortcuts. The search shortcut has no
+  default, since so many sites use ⌘K; set one at `chrome://extensions/shortcuts`. Results are
+  ranked by what you typed first, then by how often and how recently you visit pages and what you
+  picked before for the same search; turn history off in settings, or forget remembered searches
+  there.
 - **Folders:** right-click the space name → *New folder…*, or drag a tab or pinned tab onto the
   middle of a folder. Folders nest; right-click one to rename it, add a subfolder, open all its
   tabs, move it, or remove it (its pinned tabs and subfolders move up a level). Opening a pinned
@@ -123,7 +125,7 @@ keys shown; leave **Scope** as *In Chrome*).
 | Command                                                  | Shortcut  |
 | -------------------------------------------------------- | --------- |
 | Activate the extension (opens the sidebar)               | ⌘S        |
-| Search tabs, pins, spaces, history and commands          | ⌘K        |
+| Search tabs, pins, spaces, history and commands          | ⌥T        |
 | Reopen the last closed tab (or cleared batch)            | ⌥⇧Z       |
 | Copy the current tab URL                                 | ⇧⌘C       |
 | Switch to the next space                                 | ⇧⌘→       |
@@ -138,12 +140,17 @@ Keyboard Shortcuts → Mission Control).
 
 ## Limits
 
-- Peek needs access to all sites so it can catch Option-clicks, and search needs it to show its
-  panel over a page. Tabs that were already open need a reload before Option-click works.
-  If a content script becomes stale after an extension reload, native link handling takes over.
-- Search asks to read your browsing history so it can suggest pages you've visited. History is
-  only read inside the extension's own search page and never sent to websites; turn it off in
-  settings to stop using it.
+- Installing Cove asks for no website, history or clipboard access. Each is asked for in settings
+  when you turn on what needs it, and given back when you turn that off:
+  - **Let Cove work on websites:** Peek (Option-click, links from Essentials, the link menu), and
+    search over the page when you open it from the sidebar. Without it, search from its shortcut
+    still appears over the page, because running a Cove shortcut gives it that one tab; from the
+    sidebar it opens as a tab instead.
+  - **Use browsing history in search:** suggestions from pages you've visited. History is only
+    read inside the extension's own search page and never sent to websites.
+  - **Let Copy URL use the clipboard:** the Copy URL shortcut. Pressing it before then opens the
+    sidebar with an **Allow** button, which asks for access and copies the URL.
+- If a content script becomes stale after an extension reload, native link handling takes over.
 - Opening a floating Peek as a tab reloads the page there, because Chrome doesn't allow moving a
   tab out of a popup window.
 - Chrome's horizontal tab strip can't be hidden by an extension. Collapsing inactive spaces keeps
@@ -156,6 +163,15 @@ Keyboard Shortcuts → Mission Control).
   broader aliases so reordered Dashboard/Reports tabs keep their own pins.
 
 ## Tests
+
+The tests load a temporary copy of the extension with its optional permissions granted, since a
+headless browser can't answer Chrome's permission prompt. Set `COVE_OPTIONAL=1` to load it as a
+fresh install has it, with none granted:
+
+```bash
+COVE_OPTIONAL=1 node test/harness.mjs . test/permissions.js
+node test/harness.mjs . test/permissions.js
+```
 
 Additional regression coverage:
 

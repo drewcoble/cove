@@ -221,6 +221,7 @@ const ready = (async () => {
   archive = normalizeArchive(a);
   for (const [id, snap] of Object.entries(snaps ?? {})) if (!tabSnapshots.has(+id)) tabSnapshots.set(+id, snap);
   await chrome.storage.local.set({ peekOnAltClick: !!config.settings.peekOnAltClick });
+  await refreshAccess().catch(e => console.error('[cove] permission check failed', e));
   lastTreeShape = JSON.stringify({ parents: rt.tabParent, detached: rt.treeDetached, collapsed: rt.treeCollapsed });
   await reconcile().catch(e => console.error('[cove] reconcile failed', e));
   await flush();
@@ -422,7 +423,7 @@ function unbindTab(tabId) {
 const essentialFlagged = new Set();
 function syncEssentialFlag(tabId) {
   const pin = config?.pins[rt?.tabPin[tabId]];
-  const on = !!pin && pin.spaceId == null && !!config.settings.peekFromEssentials;
+  const on = !!pin && pin.spaceId == null && !!config.settings.peekFromEssentials && access.sites;
   if (!on && !essentialFlagged.has(tabId)) return;
   if (on) essentialFlagged.add(tabId);
   else essentialFlagged.delete(tabId);
@@ -1173,7 +1174,7 @@ async function closeSearch(token) {
 }
 
 async function rememberSearchChoice({ kind, id, text, query, url }) {
-  if (!config.settings.searchHistory) return;
+  if (!config.settings.searchHistory || !access.history) return;
   const stored = await chrome.storage.local.get('searchMemory');
   const memory = normalizeSearchMemory(stored.searchMemory);
   const now = Date.now();
@@ -1616,7 +1617,8 @@ chrome.windows.onRemoved.addListener(windowId =>
   }),
 );
 
-chrome.commands.onCommand.addListener((command, tab) =>
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === 'copy-url' && tab) openPanelForClipboard(tab.windowId);
   enqueue(async () => {
     const windowId = tab?.windowId ?? (await chrome.windows.getLastFocused()).id;
     if (command === 'next-space') await handlers.stepSpace({ windowId, delta: 1 });
@@ -1631,8 +1633,22 @@ chrome.commands.onCommand.addListener((command, tab) =>
     if (command === 'copy-url') await handlers.copyUrl({ windowId });
     if (command === 'search') await handlers.openSearch({ windowId });
     if (command === 'undo-close') await handlers.undoArchive({ windowId });
-  }),
-);
+  });
+});
+
+// Copy URL without clipboard access opens the sidebar, where the Allow button is (only a click
+// in an extension page can ask for a permission). Opening the sidebar needs the shortcut's own
+// user gesture, so this runs before anything else is awaited when it can. Right after the
+// service worker wakes, `access` isn't known yet; check first and try anyway, and if Chrome no
+// longer counts it as a user action, the toolbar badge is all you get.
+function openPanelForClipboard(windowId) {
+  const open = () => chrome.sidePanel.open({ windowId }).catch(() => {});
+  if (accessKnown) {
+    if (!access.clipboard) open();
+  } else {
+    chrome.permissions.contains({ permissions: ['clipboardWrite'] }).then(has => has || open(), () => {});
+  }
+}
 
 // Service workers have no clipboard access; an offscreen document does the copy.
 async function copyToClipboard(text) {
@@ -1659,6 +1675,17 @@ handlers.copyUrl = async ({ windowId }) => {
   const [active] = await chrome.tabs.query({ windowId, active: true });
   const url = active?.url || active?.pendingUrl;
   if (!url) return false;
+  // Asked for here rather than read from `access`: the sidebar's Allow button grants it and
+  // then copies straight away, possibly before onAdded has reached us.
+  if (!(await chrome.permissions.contains({ permissions: ['clipboardWrite'] }))) {
+    flashBadge('!', '#c5221f');
+    // Only a click in an extension page can ask for a permission, so the sidebar offers the
+    // Allow button. A sidebar the shortcut just opened may miss the message; it reads the
+    // note left in session storage when it starts.
+    await chrome.storage.session.set({ pendingAccess: { access: 'clipboard', windowId, at: Date.now() } });
+    chrome.runtime.sendMessage({ target: 'panel', type: 'needsAccess', access: 'clipboard', windowId }).catch(() => {});
+    return false;
+  }
   const ok = await copyToClipboard(url);
   flashBadge(ok ? '✓' : '!', ok ? '#3c8c5a' : '#c5221f');
   // Toast in the sidebar, if one is open in this window. No receiver is fine.
@@ -1669,6 +1696,47 @@ handlers.copyUrl = async ({ windowId }) => {
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
 // ---------------------------------------------------------------------------------------
+// Optional permissions. Website access (Peek, and search over the page from the sidebar),
+// browsing history (search suggestions) and the clipboard (Copy URL) are asked for from the
+// settings when you turn on what needs them, so installing Cove doesn't ask for any of them.
+// Without website access, search from its shortcut still appears over the page: running a Cove shortcut
+// grants access to that one tab (activeTab).
+
+let access = { sites: false, history: false, clipboard: false };
+let accessKnown = false;
+const PEEK_TRIGGER = {
+  id: 'peek-trigger', matches: ['<all_urls>'], js: ['src/peek-trigger.js'], runAt: 'document_start', allFrames: true,
+};
+
+async function refreshAccess() {
+  const { permissions = [], origins = [] } = await chrome.permissions.getAll();
+  // Any site counts: Chrome lets you narrow Cove to specific sites, and Peek works on those.
+  access = { sites: origins.length > 0, history: permissions.includes('history'), clipboard: permissions.includes('clipboardWrite') };
+  accessKnown = true;
+  chrome.contextMenus.update('peek-link', { visible: access.sites }, () => void chrome.runtime.lastError);
+  const [registered] = await chrome.scripting.getRegisteredContentScripts({ ids: [PEEK_TRIGGER.id] });
+  if (access.sites && !registered) await chrome.scripting.registerContentScripts([PEEK_TRIGGER]);
+  if (!access.sites && registered) await chrome.scripting.unregisterContentScripts({ ids: [PEEK_TRIGGER.id] });
+}
+
+for (const ev of ['onAdded', 'onRemoved']) {
+  chrome.permissions[ev].addListener(() =>
+    enqueue(async () => {
+      const had = access.sites;
+      await refreshAccess();
+      if (access.sites === had) return;
+      // A registered content script only reaches pages loaded after it; catch up the open ones.
+      if (access.sites) {
+        for (const t of await chrome.tabs.query({})) {
+          chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: PEEK_TRIGGER.js }).catch(() => {});
+        }
+      }
+      for (const id of Object.keys(rt.tabPin)) syncEssentialFlag(+id);
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------------------
 // Peek: Option-click a link to open it in a popup window centered over the
 // current one. Esc / ✕ / clicking back into the main window closes it; ⤢ or ⌘↩ turns it
 // into a regular tab in the space it was opened from. A popup window (not an iframe overlay)
@@ -1676,7 +1744,7 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => 
 
 async function peekInsteadOfTab(tab, sourceTabId, targetUrl) {
   const opener = config.pins[rt.tabPin[sourceTabId]];
-  if (!config.settings.peekFromEssentials || !tab.active || !opener || opener.spaceId != null) return false;
+  if (!access.sites || !config.settings.peekFromEssentials || !tab.active || !opener || opener.spaceId != null) return false;
   const url = tab.pendingUrl || tab.url || targetUrl;
   const openerTab = await getTab(sourceTabId);
   // A duplicate of the Essential itself isn't "following a link".
@@ -1764,7 +1832,8 @@ async function closePeeksFor(parentWindowId) {
 
 Object.assign(handlers, {
   async peek({ url, windowId }, sender) {
-    if (!isWebUrl(url)) return;
+    // A page loaded before website access was taken back still has the Option-click script.
+    if (!isWebUrl(url) || !access.sites) return;
     const fromTabPeek = tabPeekFor(null, sender);
     if (fromTabPeek != null) {
       await safe(() => chrome.tabs.update(fromTabPeek, { url }));
@@ -1882,9 +1951,14 @@ chrome.windows.onFocusChanged.addListener(windowId => {
   });
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: 'peek-link', title: 'Open link in Peek', contexts: ['link'] }, () => void chrome.runtime.lastError);
-});
+chrome.runtime.onInstalled.addListener(() =>
+  enqueue(async () => {
+    chrome.contextMenus.create(
+      { id: 'peek-link', title: 'Open link in Peek', contexts: ['link'], visible: access.sites },
+      () => void chrome.runtime.lastError,
+    );
+  }),
+);
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === 'peek-link' && tab) enqueue(() => handlers.peek({ url: info.linkUrl, windowId: tab.windowId }));
