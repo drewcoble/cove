@@ -720,7 +720,7 @@ function pinMenu(pinId, node) {
     drifted && {
       icon: 'pin',
       label: 'Replace pinned URL with current',
-      run: () => send('setPinUrl', { pinId, url: tabUrl(tab), title: tab.title }),
+      run: () => act('setPinUrl', { pinId, url: tabUrl(tab), title: tab.title }),
     },
     '-',
     essential
@@ -961,7 +961,7 @@ function editPinUrl(node, pin) {
       url = url.trim();
       if (!url) return;
       if (!/^[a-z][\w+.-]*:/i.test(url)) url = 'https://' + url;
-      send('setPinUrl', { pinId: pin.id, url });
+      act('setPinUrl', { pinId: pin.id, url });
     },
   });
 }

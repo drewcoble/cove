@@ -898,8 +898,11 @@ const handlers = {
 
   async setPinUrl({ pinId, url, title }) {
     const pin = config.pins[pinId];
-    if (!pin || !url) return;
-    pin.url = redactUrl(url, { keepHash: true }) || url;
+    if (!pin) return;
+    // The same rule as importing a setup: web, file, chrome:// and about: pages only.
+    const clean = typeof url === 'string' && IMPORTABLE_URL.test(url) ? redactUrl(url, { keepHash: true }) : '';
+    if (!clean) throw new Error('A pinned tab needs a web address.');
+    pin.url = clean;
     pin.aliases = [];
     if (title) pin.defaultTitle = title;
     touchConfig();

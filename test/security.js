@@ -81,6 +81,16 @@
     await sleep(300);
     ok((await chrome.storage.local.get('peekOnAltClick')).peekOnAltClick === false, 'flag follows the setting');
     await send('updateSettings', { patch: { peekOnAltClick: true } });
+
+    // 6. Editing a pinned URL takes the same addresses import does, minus sign-in secrets.
+    const before = (await cfg()).pins[essId].url;
+    for (const bad of ['javascript:alert(1)', 'data:text/html,<b>x</b>', 'chrome-extension://abc/x.html', 'not a url']) {
+      const refused = await send('setPinUrl', { pinId: essId, url: bad }).then(() => false, () => true);
+      ok(refused && (await cfg()).pins[essId].url === before, 'pinned URL edit refuses ' + bad);
+    }
+    await send('setPinUrl', { pinId: essId, url: B + '/home?token=SECRETEDIT&view=1' });
+    const edited = (await cfg()).pins[essId].url;
+    ok(edited === B + '/home?view=1', 'pinned URL edit keeps web addresses and drops secrets: ' + edited);
   } catch (e) {
     log.push('FAIL exception: ' + e.stack);
   }
