@@ -192,6 +192,32 @@ svg {
 .ess.drifted .dot {
   display: block;
 }
+/* The active Essential, once drifted, gets a reset button in place of the dot. */
+.ess .reset {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  display: none;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--space) 20%, transparent);
+}
+.ess .reset svg {
+  width: 12px;
+  height: 12px;
+}
+.ess .reset:hover {
+  background: color-mix(in srgb, var(--space) 40%, transparent);
+}
+.ess.drifted.active .reset {
+  display: grid;
+}
+.ess.drifted.active .dot {
+  display: none;
+}
 
 /* ---------- space ---------- */
 
@@ -682,6 +708,57 @@ body.dragging #essentials:empty::before {
 #popover .note {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Settings: grouped sections; a section's one action sits at the right of its heading. */
+#popover.settings {
+  width: 340px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  gap: 0;
+  padding: 14px 14px 12px;
+}
+#popover.settings h3 {
+  margin-bottom: 8px;
+}
+#popover.settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--menu-border);
+}
+#popover.settings section:last-child {
+  padding-bottom: 0;
+}
+#popover.settings h4 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#popover.settings h4 button {
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: color-mix(in srgb, var(--space) 75%, var(--fg));
+}
+#popover.settings h4 button:hover {
+  text-decoration: underline;
+}
+#popover.settings .toggle input {
+  flex: none;
+}
+#popover.settings .actions .btn {
+  flex: 1;
 }
 
 /* ---------- toast ---------- */

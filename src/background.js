@@ -48,7 +48,6 @@ function defaultConfig() {
     folders: {}, // id -> { id, name, spaceId, parentId, collapsed }
     settings: {
       collapseInactive: true,
-      resetOnReclick: true,
       peekOnAltClick: true,
       peekFromEssentials: true,
       peekInSplitView: false,
@@ -78,7 +77,9 @@ function emptyRt() {
 
 function normalizeConfig(c) {
   const cfg = c ?? defaultConfig();
-  cfg.settings = { ...defaultConfig().settings, ...cfg.settings };
+  // Settings that no longer exist (e.g. resetOnReclick) are dropped.
+  const defaults = defaultConfig().settings;
+  cfg.settings = Object.fromEntries(Object.keys(defaults).map(key => [key, cfg.settings?.[key] ?? defaults[key]]));
   cfg.pins ??= {};
   cfg.essentials = (cfg.essentials ?? []).filter(id => cfg.pins[id]);
   if (!cfg.spaces?.length) cfg.spaces = defaultConfig().spaces;
@@ -458,6 +459,48 @@ async function placePinTab(tab, spaceId) {
   syncEssentialFlag(tab.id);
 }
 
+// Chrome's pinned tabs follow the Essentials order, so ⌘1…⌘8 and Ctrl+Tab go through them in
+// the order the grid shows. Pinned tabs that aren't Essentials keep their order after them.
+async function sortEssentialTabs(windowIds) {
+  const order = new Map(config.essentials.map((id, i) => [id, i]));
+  const rank = t => order.get(rt.tabPin[t.id]) ?? order.size + t.index;
+  windowIds ??= (await chrome.windows.getAll({ windowTypes: ['normal'] })).map(w => w.id);
+  for (const windowId of windowIds) {
+    const pinned = await chrome.tabs.query({ windowId, pinned: true });
+    // A Peek split beside an Essential must stay where it is; sort once it's closed or kept.
+    if (pinned.some(t => t.splitViewId != null && t.splitViewId !== chrome.tabs.SPLIT_VIEW_ID_NONE)) continue;
+    const want = pinned.sort((a, b) => rank(a) - rank(b) || a.index - b.index);
+    // Pinned tabs always fill indexes 0…n-1, so placing each in turn sorts them.
+    for (const [i, { id }] of want.entries()) {
+      const tab = await getTab(id);
+      if (tab?.pinned && tab.index !== i) await safe(() => chrome.tabs.move(id, { index: i }));
+    }
+  }
+}
+
+// The other way round: pinned tabs dragged in Chrome's tab strip reorder the Essentials. The
+// Essentials open in that window swap places among themselves; ones not open there stay put.
+// Cove's own moves are sorted before their handler finishes, so by the time their onMoved
+// events get here the strip already matches and nothing changes.
+async function adoptEssentialOrder(tabId, windowId) {
+  const tab = await getTab(tabId);
+  if (!tab?.pinned || !(await isNormalWindow(windowId))) return;
+  const strip = (await chrome.tabs.query({ windowId, pinned: true }))
+    .sort((a, b) => a.index - b.index)
+    .map(t => rt.tabPin[t.id])
+    .filter((id, i, all) => config.essentials.includes(id) && all.indexOf(id) === i);
+  const slots = strip.map(id => config.essentials.indexOf(id)).sort((a, b) => a - b);
+  const next = [...config.essentials];
+  slots.forEach((slot, k) => (next[slot] = strip[k]));
+  if (next.every((id, i) => id === config.essentials[i])) return;
+  config.essentials = next;
+  touchConfig();
+  const others = (await chrome.windows.getAll({ windowTypes: ['normal'] })).map(w => w.id).filter(id => id !== windowId);
+  await sortEssentialTabs(others);
+}
+
+chrome.tabs.onMoved.addListener((tabId, { windowId }) => enqueue(() => adoptEssentialOrder(tabId, windowId)));
+
 function addAlias(pin, url) {
   url = redactUrl(url, { keepHash: true });
   // Same-page fragment changes are navigation, not redirect aliases, even during settling.
@@ -743,25 +786,22 @@ const handlers = {
     if (tabIds.length) await handlers.closeTabs({ windowId, tabIds });
   },
 
-  // Click a pin to switch to it; click it again while it's active and has
-  // navigated away to send it back to its pinned URL.
-  // `reset: false` (used by search and "Open all tabs") only switches, never resets.
-  async openPin({ windowId, pinId, reset = true }) {
+  // Click a pin to switch to it (or reopen it). Clicking the active one does nothing; its
+  // reset button (resetPin) sends it back to its pinned URL.
+  async openPin({ windowId, pinId }) {
     const pin = config.pins[pinId];
     if (!pin) return;
     revealPinFolders(pinId);
     const tab = await boundTab(pinId, windowId);
     if (tab) {
       if (!tab.active) await safe(() => chrome.tabs.update(tab.id, { active: true }));
-      else if (reset && config.settings.resetOnReclick && isDrifted(pin, tab.url || tab.pendingUrl)) {
-        await handlers.resetPin({ windowId, pinId });
-      }
       return;
     }
     if (pin.spaceId == null) {
       const t = await safe(() => chrome.tabs.create({ windowId, url: pin.url, active: true, pinned: true }));
       bindTab(t.id, pinId);
       settling.set(t.id, { completedAt: null });
+      await sortEssentialTabs([windowId]);
     } else {
       const t = await safe(() => chrome.tabs.create({ windowId, url: pin.url, active: true }));
       bindTab(t.id, pinId);
@@ -795,6 +835,7 @@ const handlers = {
     pin.folderId = folderId;
     bindTab(tabId, pin.id);
     await placePinTab(tab, spaceId);
+    if (spaceId == null) await sortEssentialTabs();
   },
 
   // `folderId` is the pin's folder after the move (null = top level of the space).
@@ -809,6 +850,7 @@ const handlers = {
     pin.folderId = folderId;
     touchConfig();
     if (changed) for (const t of await boundTabs(pinId)) await placePinTab(t, spaceId);
+    if (spaceId == null) await sortEssentialTabs();
   },
 
   // Remove the pin but keep its tab(s) open as regular tabs. With `place`, the tab in
@@ -1007,7 +1049,7 @@ Object.assign(handlers, {
     if (!folder) return;
     const inside = folderSubtree(folderId);
     for (const id of spaceById(folder.spaceId).pins) {
-      if (inside.has(config.pins[id]?.folderId)) await handlers.openPin({ windowId, pinId: id, reset: false });
+      if (inside.has(config.pins[id]?.folderId)) await handlers.openPin({ windowId, pinId: id });
     }
     await handlers.switchSpace({ windowId, spaceId: folder.spaceId });
   },
@@ -1272,7 +1314,7 @@ Object.assign(handlers, {
       const pin = config.pins[id];
       if (!pin) throw new Error('That pinned tab was removed.');
       url = pin.url;
-      await handlers.openPin({ windowId, pinId: id, reset: false });
+      await handlers.openPin({ windowId, pinId: id });
       if (pin.spaceId != null) setWindowSpace(windowId, pin.spaceId);
       await applyCollapse(windowId);
     } else if (kind === 'space') {
@@ -1407,6 +1449,7 @@ async function onTabUpdated(tabId, ci) {
       touchRt();
       if (pin && pin.spaceId != null) await handlers.movePin({ pinId, spaceId: null });
       else if (!pin) bindTab(tabId, createPin(tab, null).id);
+      await sortEssentialTabs([tab.windowId]);
     } else {
       // Unpinned via Chrome: the tab becomes a regular tab; the Essential stays (unloaded here).
       if (pin && pin.spaceId == null) unbindTab(tabId);
@@ -2113,4 +2156,7 @@ async function reconcile() {
   rt.initialized = true;
   touchRt();
   for (const w of windows) await applyCollapse(w.id);
+  // Only on a browser start or import: a service worker waking for an onMoved event must not
+  // undo a drag in the tab strip before adoptEssentialOrder sees it.
+  if (initial) await sortEssentialTabs(windows.map(w => w.id));
 }

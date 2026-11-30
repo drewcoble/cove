@@ -44,10 +44,14 @@ collapsed by default, so the strip only shows the current space (you can turn th
   in a space opens a New Tab there. Closing an Essential returns you to the current space.
 - **Pinned names stick.** A renamed pinned tab or Essential always shows your name, wherever it has
   navigated. When it drifts from its pinned URL, the row shows `icon / Name`.
-- **Pinned tabs and Essentials go home.** Click one to switch to it. Click it again while it's
-  active and drifted to send it back to its pinned URL. Hovering the favicon of a drifted pinned
-  row also shows a reset button. Redirects right after opening (e.g. `gmail.com` →
-  `mail.google.com/mail/u/0`) are remembered as aliases, so they don't count as drift.
+- **Pinned tabs and Essentials go home.** Click one to switch to it; clicking the one you're on
+  does nothing. Once it drifts, its reset button (↺) sends it back to its pinned URL: hover the
+  favicon of a pinned row, or use the button in the top-left corner of the current Essential.
+  Redirects right after opening (e.g. `gmail.com` → `mail.google.com/mail/u/0`) are remembered as
+  aliases, so they don't count as drift.
+- **Essentials keep Chrome's pinned tabs in order.** The pinned tabs in Chrome's strip follow the
+  Essentials grid, left to right and row by row, so ⌘1…⌘8 and Ctrl+Tab go through them in the
+  order you see. Dragging pinned tabs in Chrome's strip reorders the Essentials to match.
 - Closing a pinned tab or Essential only unloads it; it stays in the sidebar.
 
 ## Using it
@@ -90,8 +94,8 @@ collapsed by default, so the strip only shows the current space (you can turn th
   It only runs when you open it, so sites keep their own shortcuts. The search shortcut has no
   default, since so many sites use ⌘K; set one at `chrome://extensions/shortcuts`. Results are
   ranked by what you typed first, then by how often and how recently you visit pages and what you
-  picked before for the same search; turn history off in settings, or forget remembered searches
-  there.
+  picked before for the same search. Turn history off in settings, or wipe what search remembers
+  with **Clear searches** there.
 - **Folders:** right-click the space name → *New folder…*, or drag a tab or pinned tab onto the
   middle of a folder. Folders nest; right-click one to rename it, add a subfolder, open all its
   tabs, move it, or remove it (its pinned tabs and subfolders move up a level). Opening a pinned
@@ -187,6 +191,7 @@ node test/harness.mjs . test/clear-keeps-active.js
 node test/harness.mjs . test/pin-url-menu.js
 node test/harness.mjs . test/pin-route-recovery.js test/pin-route-recovery-reload.js
 node test/harness.mjs . test/essential-hash-drift.js
+node test/harness.mjs . test/essential-order.js
 node test/essential-reload.mjs .
 ```
 

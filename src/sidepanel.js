@@ -249,7 +249,7 @@ function createEssential() {
   const node = document.createElement('div');
   node.className = 'ess';
   node.draggable = true;
-  node.innerHTML = '<img alt="" draggable="false"><span class="dot"></span>';
+  node.innerHTML = `<img alt="" draggable="false"><span class="dot"></span><span class="reset" title="Back to pinned page">${svg('rotateCcw')}</span>`;
   return node;
 }
 
@@ -260,7 +260,7 @@ function updateEssential(node, { pin, tab }) {
   node.classList.toggle('active', !!tab?.active);
   node.classList.toggle('unloaded', !tab);
   node.classList.toggle('drifted', drifted);
-  node.title = pinTitle(pin, drifted ? null : tab) + (drifted ? `\nNow: ${tab.title || tabUrl(tab)}\nClick again to go back` : '');
+  node.title = pinTitle(pin, drifted ? null : tab) + (drifted ? `\nNow: ${tab.title || tabUrl(tab)}` : '');
   setImg(node.querySelector('img'), faviconFor(drifted ? null : tab, pin));
 }
 
@@ -515,7 +515,9 @@ const toggleMute = tab => tab && chrome.tabs.update(tab.id, { muted: !tab.mutedI
 
 $('#essentials').addEventListener('click', e => {
   const node = e.target.closest('.ess');
-  if (node) send('openPin', { windowId, pinId: node.dataset.id });
+  if (!node) return;
+  if (e.target.closest('.reset') && node.classList.contains('drifted')) return send('resetPin', { windowId, pinId: node.dataset.id });
+  send('openPin', { windowId, pinId: node.dataset.id });
 });
 
 $('#essentials').addEventListener('auxclick', e => {
@@ -563,7 +565,7 @@ $('#new-tab').onclick = () => send('newTab', { windowId, spaceId: activeSpaceId(
 $('#clear').onclick = () => send('clearSpace', { windowId, spaceId: activeSpaceId() });
 $('#space-name').addEventListener('dblclick', () => renameSpaceInline());
 $('#space-menu').onclick = e => openMenu(e, spaceMenu(activeSpaceId()));
-$('#settings').onclick = e => openSettings(e);
+$('#settings').onclick = () => openSettings();
 $('#search-btn').onclick = () => send('openSearch', { windowId });
 $('#archive-btn').onclick = () => send('openSearch', { windowId, mode: 'archive' });
 $('#add-space').onclick = e => openSpaceEditor(e, null);
@@ -906,6 +908,7 @@ function openPopover(point, build) {
   closeMenu();
   // Start from a fresh element so listeners from a previous popover can't fire again.
   const pop = $('#popover').cloneNode(false);
+  pop.removeAttribute('class');
   $('#popover').replaceWith(pop);
   build(pop);
   pop.hidden = false;
@@ -1046,20 +1049,37 @@ let refreshSettings = () => {};
 chrome.permissions.onAdded.addListener(() => refreshSettings());
 chrome.permissions.onRemoved.addListener(() => refreshSettings());
 
-function openSettings(e) {
-  openPopover({ clientX: e.clientX, clientY: e.clientY - 200 }, pop => {
+function openSettings() {
+  openPopover(null, pop => {
+    pop.className = 'settings';
     pop.innerHTML = `<h3>Settings</h3>
-      <label class="toggle"><span>Collapse other spaces in the tab strip<small>Only the current space's tab group stays expanded.</small></span><input type="checkbox" name="collapseInactive"></label>
-      <label class="toggle"><span>Click an active pinned tab to reset it<small>Sends it back to its pinned URL after you've navigated away.</small></span><input type="checkbox" name="resetOnReclick"></label>
-      <label class="toggle"><span>Let Cove work on websites<small>Needed for Peek. Search from the sidebar also appears over the page instead of in a tab.</small></span><input type="checkbox" data-access="sites"></label>
-      <label class="toggle"><span>Option-click a link to Peek<small>Opens it in a floating window. Esc closes it, ⌘↩ keeps it as a tab.</small></span><input type="checkbox" name="peekOnAltClick" data-needs="sites"></label>
-      <label class="toggle"><span>Open links from Essentials in Peek<small>Your Essential stays put behind the Peek.</small></span><input type="checkbox" name="peekFromEssentials" data-needs="sites"></label>
-      <label class="toggle"><span>Open Peek in split view<small>Beside the current tab instead of a floating window. Full screen always uses split view.</small></span><input type="checkbox" name="peekInSplitView" data-needs="sites"></label>
-      <label class="toggle"><span>Use browsing history in search<small>Search also finds pages you visited in the last 90 days and remembers what you pick.</small></span><input type="checkbox" name="searchHistory" data-needs="history"></label>
-      <label class="toggle"><span>Let Copy URL use the clipboard<small>Needed for the Copy URL shortcut.</small></span><input type="checkbox" data-access="clipboard"></label>
-      <label class="toggle"><span>Keep closed tabs in the archive<small>The last 500 closed tabs, kept on this computer. Undo reopens the last close.</small></span><input type="checkbox" name="archiveClosedTabs"></label>
-      <div class="links"><a data-act="export">Export setup…</a><a data-act="import">Import setup…</a><a data-act="shortcuts">Keyboard shortcuts…</a></div>
-      <div class="links"><a data-act="clear-archive">Clear archive</a><a data-act="clear-memory">Forget remembered searches</a></div>`;
+      <section>
+        <h4>Spaces</h4>
+        <label class="toggle"><span>Collapse other spaces in the tab strip<small>Only the current space's group stays open.</small></span><input type="checkbox" name="collapseInactive"></label>
+      </section>
+      <section>
+        <h4>Peek</h4>
+        <label class="toggle"><span>Let Cove work on websites<small>Needed for Peek, and for search over the page from the sidebar.</small></span><input type="checkbox" data-access="sites"></label>
+        <label class="toggle"><span>Option-click a link to Peek<small>Esc closes it, ⌘↩ keeps it as a tab.</small></span><input type="checkbox" name="peekOnAltClick" data-needs="sites"></label>
+        <label class="toggle"><span>Open links from Essentials in Peek<small>The Essential stays put behind it.</small></span><input type="checkbox" name="peekFromEssentials" data-needs="sites"></label>
+        <label class="toggle"><span>Open Peek in split view<small>Beside the tab, not a floating window. Full screen always uses it.</small></span><input type="checkbox" name="peekInSplitView" data-needs="sites"></label>
+      </section>
+      <section>
+        <h4>Search<button type="button" data-act="clear-memory">Clear searches</button></h4>
+        <label class="toggle"><span>Use browsing history in search<small>Pages from the last 90 days, and what you pick.</small></span><input type="checkbox" name="searchHistory" data-needs="history"></label>
+      </section>
+      <section>
+        <h4>Archive<button type="button" data-act="clear-archive">Clear archive</button></h4>
+        <label class="toggle"><span>Keep closed tabs in the archive<small>The last 500, on this computer only.</small></span><input type="checkbox" name="archiveClosedTabs"></label>
+      </section>
+      <section>
+        <h4>Shortcuts<button type="button" data-act="shortcuts">Edit shortcuts…</button></h4>
+        <label class="toggle"><span>Let Copy URL use the clipboard<small>Needed for the Copy URL shortcut.</small></span><input type="checkbox" data-access="clipboard"></label>
+      </section>
+      <section>
+        <h4>Setup</h4>
+        <div class="actions"><button type="button" class="btn" data-act="export">Export…</button><button type="button" class="btn" data-act="import">Import…</button></div>
+      </section>`;
     const toggles = [...pop.querySelectorAll('input[type=checkbox]')];
     const render = granted => {
       for (const input of toggles) {
@@ -1093,13 +1113,18 @@ function openSettings(e) {
     };
     pop.querySelector('[data-act=clear-memory]').onclick = async () => {
       await act('clearSearchMemory');
-      showToast('Remembered searches cleared');
+      showToast('Searches cleared');
     };
     pop.querySelector('[data-act=import]').onclick = () => {
       closePopover();
       importPicker.click();
     };
   });
+  // Open upward from the settings button, which sits at the bottom of the sidebar.
+  const pop = $('#popover');
+  const button = $('#settings').getBoundingClientRect();
+  place(pop, button.left, button.top - pop.offsetHeight - 6);
+  pop.querySelector('input')?.blur();
 }
 
 // ---------------------------------------------------------------------------------------

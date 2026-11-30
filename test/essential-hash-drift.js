@@ -11,9 +11,10 @@
     const pinId=(await chrome.storage.session.get('rt')).rt.tabPin[tabId];
     await chrome.tabs.update(tabId,{url:'__BASE__/mail#email/123'});
     await wait(async()=>(await chrome.storage.local.get('config')).config.pins[pinId].lastUrl==='__BASE__/mail#email/123');
-    await send('openPin',{windowId,pinId});
+    await wait(()=>document.querySelector(`#essentials [data-id="${pinId}"]`)?.classList.contains('drifted'));
+    document.querySelector(`#essentials [data-id="${pinId}"] .reset`).click();
     await wait(async()=>(await chrome.tabs.get(tabId)).url==='__BASE__/mail#inbox');
-    ok(true,'reclicking an Essential after a Gmail-style hash-only navigation returns to its pinned inbox');
+    ok(true,'the reset button on an Essential after a Gmail-style hash-only navigation returns to its pinned inbox');
     ok((await chrome.storage.local.get('config')).config.settings.peekFromEssentials===true,'hash drift keeps the default Essential Peek preference');
     document.querySelector('#settings').click();
     await wait(()=>document.querySelector('input[name=peekFromEssentials]'));

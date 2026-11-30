@@ -109,9 +109,12 @@
       'custom name still shown after navigating away: ' + row?.querySelector('.title').textContent);
     ok(row?.classList.contains('drifted'), 'pinned row shows the "/" drifted state');
     await send('openPin', { windowId: W, pinId });
-    await waitLoad(p1.id);
+    await sleep(300);
+    ok((await chrome.tabs.get(p1.id)).url !== B + '/pinned', 'clicking the active drifted pin leaves it where it is');
+    row.querySelector('.fav').click();
     await sleep(200);
-    ok((await chrome.tabs.get(p1.id)).url === B + '/pinned', 'clicking the active drifted pin resets it');
+    await waitLoad(p1.id);
+    ok((await chrome.tabs.get(p1.id)).url === B + '/pinned', "the pin's reset button sends it back to its pinned URL");
 
     await send('unloadPin', { windowId: W, pinId });
     await sleep(500);
@@ -139,8 +142,15 @@
     await sleep(200);
     ok((await active(W)).id === e1.id, 'first click on Essential activates it');
     await send('openPin', { windowId: W, pinId: essId });
+    await sleep(300);
+    ok((await chrome.tabs.get(e1.id)).url === B + '/inbox/thread', 'second click on a drifted Essential leaves it where it is');
+    const essNode = chrome.extension.getViews({ type: 'tab', windowId: W })[0]?.document.querySelector(`#essentials [data-id="${essId}"]`);
+    ok(essNode?.classList.contains('drifted') && essNode.classList.contains('active') && getComputedStyle(essNode.querySelector('.reset')).display !== 'none',
+      'the active drifted Essential shows its reset button');
+    essNode.querySelector('.reset').click();
+    await sleep(200);
     await waitLoad(e1.id);
-    ok((await chrome.tabs.get(e1.id)).url === B + '/mail', 'second click on drifted Essential returns to mounted URL');
+    ok((await chrome.tabs.get(e1.id)).url === B + '/mail', "the Essential's reset button returns it to its pinned URL");
     r = await rt();
     ok(r.activeSpace[W] === spaceB, 'activating an Essential does not change space');
 
